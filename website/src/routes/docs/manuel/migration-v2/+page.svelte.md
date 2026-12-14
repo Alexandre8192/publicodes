@@ -91,6 +91,23 @@ c: # applicable
 
 Le fonctionnement des remplacements a été revu pour être volontairement moins permissif. L'idée est de garantir que les remplacements soient exclusifs, et donc d'éviter des situations où plusieurs règles remplacent la même règle. Il faut alors passer par un chainage des remplacements si un ordre de priorité doit être défini ou bien passer par l'ajout de la propriété `exclusif: oui` si c'est le cas. L'article de blog ["Amélioration des remplacements"](https://publi.codes/blog/v2-amelioration-remplacements/) vous en dit plus !
 
+### 7) Nombres et unités commençant par e
+
+**Vérifiez les unités accolées aux nombres dans vos modèles V2 existants.** Une lettre `e` ou `E` accolée au nombre et suivie d’un entier, avec un signe facultatif, indique désormais une puissance de dix. Ainsi, `5e10` vaut 50 milliards et `1.2E-3` vaut 0,0012. La comparaison `5e10 > 6` passe de faux à vrai.
+
+Pour conserver une unité qui ressemble à un exposant, insérez une espace avant le `e`. Après un exposant, séparez l’unité et les signes `+` ou `-` par des espaces.
+
+| Ancienne écriture | Pour conserver l’unité | Pour utiliser un exposant |
+| ----------------- | ---------------------- | ------------------------- |
+| `5e10`            | `5 e10`                | `5e10`                    |
+| `5e10 kg`         | `5 e10 kg`             | `5e10 kg`                 |
+| `5e10kg`          | `5 e10kg`              | `5e10 kg`                 |
+| `5e10+2`          | `5 e10+2`              | `5e10 + 2`                |
+
+Les deux dernières écritures de la première colonne produisent une erreur, comme `5e10%` et `5e10/an`. Sans exposant complet, `5e` et `5euro` conservent leur unité.
+
+Pour faciliter la lecture, vous pouvez insérer un seul `_` entre deux chiffres de la partie entière, comme dans `123_456` ou `1_000.25 kg`. Les écritures `1__2`, `1.2_3` et `1e1_0` sont invalides. Le compilateur refuse les nombres trop grands et les valeurs non nulles qui seraient arrondies à zéro, même en écriture décimale.
+
 ## Codemod
 
 Nous avons fait au mieux pour automatiser la migration de vos bases de règles vers la V2 avec un codemod. Il est disponible dans le package `@publicodes/codemod`.

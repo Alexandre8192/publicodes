@@ -32,7 +32,13 @@ let char = [%sedlex.regexp? letter | symbol | digit]
 let any_char = [%sedlex.regexp? Utf8 (char | Chars "+-#.,")]
 
 (* Number *)
-let number = [%sedlex.regexp? Plus digit, Opt ('.', Plus digit)]
+let mantissa =
+  [%sedlex.regexp? Plus digit, Star ('_', Plus digit), Opt ('.', Plus digit)]
+
+let scientific =
+  [%sedlex.regexp? mantissa, Chars "eE", Opt (Chars "+-"), Plus digit]
+
+let number = [%sedlex.regexp? mantissa | scientific]
 
 let unit_symbol =
   [%sedlex.regexp? Utf8 ('$' | sc (* Currencies *) | Chars "°%")]
@@ -40,11 +46,9 @@ let unit_symbol =
 let unit_identifier =
   [%sedlex.regexp? letter, Star any_char, Star (hspace, char, Star any_char)]
 
-let number_with_unit =
+let unit_expr =
   [%sedlex.regexp?
-    ( number
-    , Opt hspace
-    , (unit_symbol | '/', unit_identifier | unit_identifier)
+    ( (unit_symbol | '/', unit_identifier | unit_identifier)
     , Star (Opt hspace, Chars "./", unit_identifier) )]
 
 (* RuleName *)
@@ -59,7 +63,60 @@ let date =
   [%sedlex.regexp?
     Opt (Rep (digit, 2), '/'), Rep (digit, 2), '/', Rep (digit, 4)]
 
-exception Invalid_token of string
+exception Invalid_token of Err.t
+
+(* The grammar restricts underscores before Float.of_string_opt ignores them.
+   A zero result is valid only if the mantissa itself was zero. *)
+let number_value literal =
+  let rec zero_mantissa i =
+    i = String.length literal
+    ||
+    match literal.[i] with
+    | 'e' | 'E' ->
+        true
+    | '0' | '.' | '_' ->
+        zero_mantissa (i + 1)
+    | _ ->
+        false
+  in
+  match Float.of_string_opt literal with
+  | Some n
+    when Float.is_finite n && ((not (Float.equal n 0.)) || zero_mantissa 0) ->
+      n
+  | _ ->
+      raise (Invalid_token Err.expr_lex_number_out_of_range)
+
+(* An identifier can consume the whole exponent and its suffix, even a
+   second number as in "5e10 2". Split with the same grammar on a local
+   buffer to preserve the original token's span. *)
+let number_with_unit lexbuf =
+  let parts = from_uchar_array (lexeme lexbuf) in
+  let has_exponent =
+    match%sedlex parts with
+    | scientific ->
+        true
+    | mantissa ->
+        false
+    | _ ->
+        assert false
+  in
+  let literal = Utf8.lexeme parts in
+  let prefix_len = lexeme_length parts in
+  ( if has_exponent then
+      match%sedlex parts with
+      | hspace, unit_expr, eof ->
+          ()
+      | hspace ->
+          raise (Invalid_token Err.expr_lex_invalid_expression)
+      | _ ->
+          raise (Invalid_token Err.expr_lex_ambiguous_suffix) ) ;
+  let start =
+    if Uchar.equal (lexeme_char lexbuf prefix_len) (Uchar.of_char ' ') then
+      prefix_len + 1
+    else prefix_len
+  in
+  let unit = Utf8.sub_lexeme lexbuf start (lexeme_length lexbuf - start) in
+  NUMBER (number_value literal, Some unit)
 
 let update_acc (lexbuf : lexbuf) : unit =
   let _ = Utf8.lexeme lexbuf in
@@ -141,27 +198,12 @@ let rec lex_one (lexbuf : lexbuf) : Tokens.t Mark.pos =
                (`Day (Int.of_string dd, Int.of_string mm, Int.of_string yyyy))
             )
       | _ ->
-          raise (Invalid_token "Invalid date Stdlib.Format") )
-  | number_with_unit ->
-      update_acc lexbuf ;
-      let str = Utf8.lexeme lexbuf in
-      let number_part =
-        str |> String.to_list
-        |> List.take_while ~f:(fun c -> Char.is_digit c || Char.equal c '.')
-        |> String.of_list
-      in
-      let unit_part =
-        let with_space = String.drop_prefix str (String.length number_part) in
-        if String.is_prefix with_space ~prefix:" " then
-          String.drop_prefix with_space 1
-        else with_space
-      in
-      let number = Float.of_string number_part in
-      with_pos (NUMBER (number, Some unit_part))
+          raise (Invalid_token Err.expr_lex_invalid_expression) )
+  (* On equal-length matches, prefer the complete number to a unit like e10. *)
   | number ->
-      update_acc lexbuf ;
-      let number = lexbuf |> Utf8.lexeme |> Float.of_string in
-      with_pos (NUMBER (number, None))
+      with_pos (NUMBER (number_value (Utf8.lexeme lexbuf), None))
+  | number, Opt hspace, unit_expr ->
+      with_pos (number_with_unit lexbuf)
   | string ->
       update_acc lexbuf ;
       let str =
@@ -180,7 +222,7 @@ let rec lex_one (lexbuf : lexbuf) : Tokens.t Mark.pos =
   | eof ->
       update_acc lexbuf ; with_pos EOF
   | _ ->
-      raise (Invalid_token (Utf8.lexeme lexbuf))
+      raise (Invalid_token Err.expr_lex_invalid_expression)
 
 let lex (source : string Mark.pos) : Tokens.t Mark.pos list Output.t =
   let publicodes = Mark.remove source in
@@ -197,7 +239,7 @@ let lex (source : string Mark.pos) : Tokens.t Mark.pos list Output.t =
           return (List.rev (token :: acc))
       | _ ->
           lex_loop (token :: acc)
-    with Invalid_token _ ->
+    with Invalid_token (code, message) ->
       let token_pos =
         let start_pos, end_pos = Sedlexing.lexing_positions lexbuf in
         Pos.
@@ -205,7 +247,6 @@ let lex (source : string Mark.pos) : Tokens.t Mark.pos list Output.t =
           ; start_pos= Pos.Point.of_position start_pos
           ; end_pos= Pos.Point.of_position end_pos }
       in
-      let code, message = Err.expr_lex_invalid_expression in
       fatal_error ~pos:token_pos ~kind:`Lex ~code message
   in
   lex_loop []

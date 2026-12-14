@@ -48,6 +48,50 @@ let%test_unit "Lex Number" =
     (NUMBER (42., Some "kW.h/an.personne"))
     (Mark.remove (lexstr "42 kW.h/an.personne"))
 
+let%test_unit "Numeric literals and unit boundaries" =
+  let check source expected =
+    let tokens = lex (Mark.mk_pos ~pos:Pos.dummy source) |> to_exn in
+    [%test_eq: Tokens.t list] (List.map ~f:Mark.remove tokens) (expected @ [EOF])
+  in
+  let n x = NUMBER (x, None) in
+  check "5e10" [n 5e10] ;
+  check "123_456" [n 123456.] ;
+  check "-1_2_3.4E-2 + 5e+1" [SUB; n 1.234; ADD; n 50.] ;
+  check "5e10*2/4" [n 5e10; MUL; n 2.; DIV; n 4.] ;
+  check "5e10 + 2" [n 5e10; ADD; n 2.] ;
+  check "5e10 kg/an" [NUMBER (5e10, Some "kg/an")] ;
+  check "1_000kg_2" [NUMBER (1000., Some "kg_2")] ;
+  check "5 e-7" [NUMBER (5., Some "e-7")] ;
+  check "5 e10 kg" [NUMBER (5., Some "e10 kg")] ;
+  List.iter ["e"; "e+"; "euro"; "e_10"; "kgCO2e"] ~f:(fun unit ->
+      check ("5" ^ unit) [NUMBER (5., Some unit)] ) ;
+  check "0e9999" [n 0.] ;
+  check "0_0.0E-999 kg" [NUMBER (0., Some "kg")] ;
+  check "5e-324" [n 5e-324]
+
+let%test_unit "Reject the whole expression on a malformed number" =
+  List.iter
+    [ "_1"
+    ; "1_"
+    ; "1__2"
+    ; "1_.2"
+    ; "1._2"
+    ; "1.2_3"
+    ; "1e1_0"
+    ; "5e10kg"
+    ; "5e10%"
+    ; "5e10/an"
+    ; "5e10+2"
+    ; "5e10-2"
+    ; "5e10 2"
+    ; "1e309"
+    ; "1e-400 kg" ] ~f:(fun source ->
+      match lex (Mark.mk_pos ~pos:Pos.dummy source) with
+      | None, [err] when Log.equal_err err Err.expr_lex_invalid_expression ->
+          ()
+      | _ ->
+          failwith ("Expected a lexical error for " ^ source) )
+
 let%test_unit "Lex string" =
   [%test_eq: Tokens.t] (STRING "abc") (Mark.remove (lexstr "\"abc\"")) ;
   [%test_eq: Tokens.t] (STRING "1239") (Mark.remove (lexstr "\"1239\""))

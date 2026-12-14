@@ -87,6 +87,14 @@ let invalid_char = (Code.Parsing_invalid_char, "caractère invalide")
 let expr_lex_invalid_expression =
   (Code.Expr_lex_invalid_expression, "expression invalide")
 
+let expr_lex_ambiguous_suffix =
+  ( Code.Expr_lex_invalid_expression
+  , "suffixe ambigu après l’exposant. Séparez l’unité ou l’opérateur (5e10 kg, \
+     5e10 + 2) ou espacez avant le e (5 e10kg, 5 e10+2)" )
+
+let expr_lex_number_out_of_range =
+  (Code.Expr_lex_invalid_expression, "nombre hors des limites représentables")
+
 let parsing_should_be_array = (Code.Parsing_should_be_array, "tableau attendu")
 
 let parsing_should_not_be_array =
