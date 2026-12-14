@@ -21,6 +21,15 @@ npx @publicodes/cli init
 
 ```
 
+### Evaluating JavaScript parameters
+
+The generated module exports `outputs` and `parameters`. Its default export
+contains both. Calling `parameters[name].evaluate(inputs)` reads the input
+itself, including its own default when the input is missing. A replacement
+that applies when another rule references this input still affects that
+calculation. For example, an input set to 7 can be read as 7 even when a
+public output uses a replacement worth 12.
+
 ### Using opam
 
 The package is not yet available via [opam](https://opam.ocaml.org/).

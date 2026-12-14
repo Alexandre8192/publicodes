@@ -236,6 +236,19 @@ function {{ fmt_method(rule_name) }}(ctx, params, ctxValue) {
     {%- endcall %}
   )
 }
+{%- endfor -%}
+
+{# Only public outputs have a proxy in the resolved AST. Read an input through
+   $ref so supplied values take precedence over its own formula, even for an
+   inversion target. Replacements belong to the rules referencing the input. #}
+{%- for out in outputs %}
+{%- if !out.is_output %}
+
+/** @type {(ctx: Context, params: RuleName[]) => Value} */
+function {{ fmt_method(out.evaluate) }}(ctx, params) {
+  return $ref('{{ fmt_esc(out.rule_name) }}', {{ fmt_method(out.rule_name) }}, ctx, params)
+}
+{%- endif %}
 {%- endfor %}
 
 /** Exported outputs/inputs */
